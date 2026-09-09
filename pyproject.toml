@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-ops"
+version = "0.1.0"
+description = "Environment-agnostic toolkit to operationalize schemas, threat intelligence IOCs, and notifications in Microsoft Sentinel."
+readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "SixFiveMil" }
+]
+requires-python = ">=3.9"
+dependencies = [
+    "azure-identity>=1.15.0",
+    "azure-monitor-query>=1.2.0",
+    "azure-mgmt-loganalytics>=13.0.0",
+    "azure-mgmt-resource>=23.0.0",
+    "pydantic>=2.0.0",
+    "tabulate>=0.9.0",
+    "pip-system-certs>=4.0; platform_system == 'Windows'",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "pytest-cov>=4.0.0",
+]
+
+[project.scripts]
+sentinel-ops = "sentinel_ops.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["sentinel_ops*"]
