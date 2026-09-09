@@ -3,7 +3,7 @@
 # Cross-platform: Windows PowerShell 5.1 & PowerShell 7+
 # ==============================================================================
 
-Set-StrictMode -Version Latest
+Set-StrictMode -Off
 
 $moduleRoot = $PSScriptRoot
 

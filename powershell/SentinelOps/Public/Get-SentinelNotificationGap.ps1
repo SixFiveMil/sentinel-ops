@@ -110,11 +110,14 @@ function Get-SentinelNotificationGap {
         if ($aRes.value) {
             $autoRules = $aRes.value
             foreach ($ar in $autoRules) {
-                $actions = $ar.properties.actions
-                if ($actions) {
-                    $json = ($actions | ConvertTo-Json).ToLowerInvariant()
-                    if ($json -like '*runplaybook*' -or $json -like '*logicapp*') {
-                        $hasPlaybooks = $true
+                $arProps = if ($ar.PSObject.Properties['properties']) { $ar.properties } else { $ar }
+                if ($arProps -and $arProps.PSObject.Properties['actions']) {
+                    $actions = $arProps.actions
+                    if ($actions) {
+                        $json = ($actions | ConvertTo-Json).ToLowerInvariant()
+                        if ($json -like '*runplaybook*' -or $json -like '*logicapp*') {
+                            $hasPlaybooks = $true
+                        }
                     }
                 }
             }
@@ -128,13 +131,40 @@ function Get-SentinelNotificationGap {
     $referencedTables = [System.Collections.Generic.HashSet[string]]::new()
     $enabledCount = 0
     foreach ($rule in $alertRules) {
-        if ($rule.properties.enabled) {
+        $ruleProps = if ($rule.PSObject.Properties['properties']) { $rule.properties } else { $rule }
+        if (-not $ruleProps) { continue }
+
+        $isEnabled = $false
+        if ($ruleProps.PSObject.Properties['enabled']) {
+            $isEnabled = [bool]$ruleProps.enabled
+        }
+        elseif ($ruleProps.PSObject.Properties['state']) {
+            $isEnabled = ($ruleProps.state -eq 'Enabled')
+        }
+
+        if ($isEnabled) {
             $enabledCount++
-            $query = [string]$rule.properties.query
+            $query = if ($ruleProps.PSObject.Properties['query']) { [string]$ruleProps.query } else { $null }
             if ($query) {
                 $words = [regex]::Matches($query, '\b[A-Za-z0-9_]{3,}\b')
                 foreach ($w in $words) {
                     [void]$referencedTables.Add($w.Value.ToLowerInvariant())
+                }
+            }
+
+            # Account for Microsoft Security incident creation rules without KQL queries
+            if ($ruleProps.PSObject.Properties['productFilter']) {
+                $pFilter = [string]$ruleProps.productFilter
+                if ($pFilter -like '*Endpoint*' -or $pFilter -like '*Defender*') {
+                    [void]$referencedTables.Add('deviceprocessevents')
+                    [void]$referencedTables.Add('devicenetworkevents')
+                    [void]$referencedTables.Add('devicefileevents')
+                    [void]$referencedTables.Add('deviceevents')
+                }
+                elseif ($pFilter -like '*Identity*' -or $pFilter -like '*AAD*' -or $pFilter -like '*Entra*') {
+                    [void]$referencedTables.Add('signinlogs')
+                    [void]$referencedTables.Add('aadserviceprincipalriskevents')
+                    [void]$referencedTables.Add('aaduserconvergenceriskevents')
                 }
             }
         }

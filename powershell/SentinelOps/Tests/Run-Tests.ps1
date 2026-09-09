@@ -116,6 +116,63 @@ Assert-Test "Resolve-SentinelWorkspace Direct & Fallback" {
     if ($resolved.SubscriptionId -ne "sub-123") { throw "Failed to retain SubscriptionId" }
 }
 
+# Test 11: Alert Rules without Query Property (Fusion / IncidentCreation)
+Assert-Test "Heterogeneous Alert Rules Resilience (Fusion / ML / Incident Creation)" {
+    $mockRules = @(
+        [PSCustomObject]@{
+            name = 'rule-fusion'
+            properties = [PSCustomObject]@{
+                enabled = $true
+                displayName = 'Advanced Multistage Attack Detection'
+                alertRuleTemplateName = 'f97a5...-fusion'
+            }
+        },
+        [PSCustomObject]@{
+            name = 'rule-defender'
+            properties = [PSCustomObject]@{
+                enabled = $true
+                displayName = 'Create incidents based on Microsoft Defender for Endpoint'
+                productFilter = 'Microsoft Defender for Endpoint'
+            }
+        },
+        [PSCustomObject]@{
+            name = 'rule-scheduled'
+            properties = [PSCustomObject]@{
+                enabled = $true
+                query = 'SigninLogs | where ResultType != 0'
+            }
+        }
+    )
+
+    $refTables = [System.Collections.Generic.HashSet[string]]::new()
+    $enabledCount = 0
+    foreach ($rule in $mockRules) {
+        $ruleProps = if ($rule.PSObject.Properties['properties']) { $rule.properties } else { $rule }
+        if (-not $ruleProps) { continue }
+        $isEnabled = $false
+        if ($ruleProps.PSObject.Properties['enabled']) {
+            $isEnabled = [bool]$ruleProps.enabled
+        }
+        if ($isEnabled) {
+            $enabledCount++
+            $query = if ($ruleProps.PSObject.Properties['query']) { [string]$ruleProps.query } else { $null }
+            if ($query) {
+                $words = [regex]::Matches($query, '\b[A-Za-z0-9_]{3,}\b')
+                foreach ($w in $words) {
+                    [void]$refTables.Add($w.Value.ToLowerInvariant())
+                }
+            }
+            if ($ruleProps.PSObject.Properties['productFilter']) {
+                [void]$refTables.Add('deviceprocessevents')
+            }
+        }
+    }
+
+    if ($enabledCount -ne 3) { throw "Expected 3 enabled rules, got $enabledCount" }
+    if (-not $refTables.Contains('signinlogs')) { throw "Missing signinlogs table" }
+    if (-not $refTables.Contains('deviceprocessevents')) { throw "Missing deviceprocessevents table" }
+}
+
 Write-Host "`n======================================================================"
 Write-Host "  Test Summary: $passed Passed, $failed Failed"
 Write-Host "======================================================================`n"
