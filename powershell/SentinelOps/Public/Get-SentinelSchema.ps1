@@ -7,12 +7,18 @@ function Get-SentinelSchema {
         Strictly preserves privacy: zero sample rows or raw customer payloads are collected.
     .PARAMETER WorkspaceId
         The Log Analytics Workspace Customer ID (GUID).
+    .PARAMETER SubscriptionId
+        Azure Subscription ID (GUID).
+    .PARAMETER ResourceGroupName
+        Resource Group name containing the workspace.
+    .PARAMETER WorkspaceName
+        Log Analytics Workspace Name.
     .PARAMETER Demo
         Generates simulated enterprise table schemas for offline testing without Azure connectivity.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Live')]
     param(
-        [Parameter(Mandatory = $true, ParameterSetName = 'Live', Position = 0)]
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live', Position = 0)]
         [string]$WorkspaceId,
 
         [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
@@ -87,18 +93,22 @@ function Get-SentinelSchema {
         )
     }
 
-    $headers = Get-AzAuthHeader -BearerToken $BearerToken
-    $queryUrl = "https://api.loganalytics.io/v1/workspaces/$WorkspaceId/query"
+    $queryParams = @{
+        WorkspaceId       = $WorkspaceId
+        SubscriptionId    = $SubscriptionId
+        ResourceGroupName = $ResourceGroupName
+        WorkspaceName     = $WorkspaceName
+        BearerToken       = $BearerToken
+    }
 
     # Step 1: Query 7-day ingestion activity by table from Usage
     $usageKql = "Usage | where TimeGenerated > ago(7d) | summarize IngestionMB = round(sum(Quantity), 2), LastIngested = max(TimeGenerated) by DataType | order by IngestionMB desc"
-    $body = @{ query = $usageKql } | ConvertTo-Json
-
     $tableMeta = @{}
+
     try {
-        $res = Invoke-SentinelRest -Uri $queryUrl -Method Post -Headers $headers -Body $body
-        if ($res.tables -and $res.tables[0].rows) {
-            foreach ($row in $res.tables[0].rows) {
+        $table0 = Invoke-LogAnalyticsQuery -KqlQuery $usageKql @queryParams -Operation 'Usage table scan'
+        if ($table0 -and $table0.rows) {
+            foreach ($row in $table0.rows) {
                 $tname = [string]$row[0]
                 $mb = [double]$row[1]
                 $last = [string]$row[2]
@@ -116,11 +126,10 @@ function Get-SentinelSchema {
     # Step 2: Fallback search if Usage table is empty
     if ($tableMeta.Count -eq 0) {
         $searchKql = "search * | summarize count() by `$table | project Table=`$table | order by Table asc"
-        $body = @{ query = $searchKql } | ConvertTo-Json
         try {
-            $res = Invoke-SentinelRest -Uri $queryUrl -Method Post -Headers $headers -Body $body
-            if ($res.tables -and $res.tables[0].rows) {
-                foreach ($row in $res.tables[0].rows) {
+            $table0 = Invoke-LogAnalyticsQuery -KqlQuery $searchKql @queryParams -Operation 'Table search'
+            if ($table0 -and $table0.rows) {
+                foreach ($row in $table0.rows) {
                     $tname = [string]$row[0]
                     $tableMeta[$tname] = @{
                         IngestionMB7d = 0.0
@@ -139,14 +148,13 @@ function Get-SentinelSchema {
     $results = @()
     foreach ($tblName in $tableMeta.Keys) {
         $schemaKql = "$tblName | getschema"
-        $schemaBody = @{ query = $schemaKql } | ConvertTo-Json
         $columns = @()
         $hasTimeGen = $false
 
         try {
-            $sRes = Invoke-SentinelRest -Uri $queryUrl -Method Post -Headers $headers -Body $schemaBody
-            if ($sRes.tables -and $sRes.tables[0].rows) {
-                foreach ($colRow in $sRes.tables[0].rows) {
+            $sTable = Invoke-LogAnalyticsQuery -KqlQuery $schemaKql @queryParams -Operation "Schema for $tblName"
+            if ($sTable -and $sTable.rows) {
+                foreach ($colRow in $sTable.rows) {
                     $colName = [string]$colRow[0]
                     $columns += $colName
                     if ($colName.ToLowerInvariant() -eq 'timegenerated') {

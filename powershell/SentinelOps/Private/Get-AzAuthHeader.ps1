@@ -2,7 +2,10 @@ function Get-AzAuthHeader {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $false)]
-        [string]$BearerToken
+        [string]$BearerToken,
+
+        [Parameter(Mandatory = $false)]
+        [string]$ResourceUrl = 'https://management.azure.com/'
     )
 
     if ($BearerToken) {
@@ -12,34 +15,78 @@ function Get-AzAuthHeader {
         }
     }
 
-    # 1. Try Az module Get-AzAccessToken if available
+    # 1. Try Az module Get-AzAccessToken
     if (Get-Command -Name 'Get-AzAccessToken' -ErrorAction SilentlyContinue) {
+        $tokenObj = $null
+        if ($ResourceUrl -like '*loganalytics*') {
+            # Try specific Log Analytics resource targets in priority order
+            try {
+                $tokenObj = Get-AzAccessToken -ResourceUrl 'https://api.loganalytics.io' -ErrorAction Stop
+            }
+            catch {
+                try {
+                    $tokenObj = Get-AzAccessToken -ResourceTypeName 'LogAnalytics' -ErrorAction Stop
+                }
+                catch {
+                    try {
+                        $tokenObj = Get-AzAccessToken -ResourceTypeName 'OperationalInsights' -ErrorAction Stop
+                    }
+                    catch {
+                        Write-Verbose "Could not get dedicated LogAnalytics data token via Az module: $_"
+                    }
+                }
+            }
+        }
+        else {
+            try {
+                $tokenObj = Get-AzAccessToken -ResourceUrl $ResourceUrl -ErrorAction Stop
+            }
+            catch {
+                Write-Verbose "Get-AzAccessToken failed for ${ResourceUrl} - $_"
+            }
+        }
+
+        if ($tokenObj -and $tokenObj.Token) {
+            return @{
+                'Authorization' = "Bearer $($tokenObj.Token)"
+                'Content-Type'  = 'application/json'
+            }
+        }
+    }
+
+    # 2. Try Azure CLI (az account get-access-token)
+    if (Get-Command -Name 'az' -ErrorAction SilentlyContinue) {
         try {
-            $tokenObj = Get-AzAccessToken -ResourceUrl 'https://management.azure.com/' -ErrorAction Stop
-            if ($tokenObj -and $tokenObj.Token) {
-                return @{
-                    'Authorization' = "Bearer $($tokenObj.Token)"
-                    'Content-Type'  = 'application/json'
+            $cliResource = if ($ResourceUrl -like '*loganalytics*') { 'https://api.loganalytics.io' } else { 'https://management.azure.com' }
+            $tokenJson = az account get-access-token --resource $cliResource --output json 2>$null
+            if ($tokenJson) {
+                $parsed = $tokenJson | ConvertFrom-Json
+                if ($parsed.accessToken) {
+                    return @{
+                        'Authorization' = "Bearer $($parsed.accessToken)"
+                        'Content-Type'  = 'application/json'
+                    }
                 }
             }
         }
         catch {
-            Write-Verbose "Get-AzAccessToken failed: $_"
+            Write-Verbose "Azure CLI token acquisition failed: $_"
         }
     }
 
-    # 2. Try Service Principal Environment Variables
+    # 3. Try Service Principal Environment Variables
     $clientId = $env:AZURE_CLIENT_ID
     $clientSecret = $env:AZURE_CLIENT_SECRET
     $tenantId = $env:AZURE_TENANT_ID
 
     if ($clientId -and $clientSecret -and $tenantId) {
         try {
+            $scope = if ($ResourceUrl -like '*loganalytics*') { 'https://api.loganalytics.io/.default' } else { 'https://management.azure.com/.default' }
             $tokenUrl = "https://login.microsoftonline.com/$tenantId/oauth2/v2.0/token"
             $body = @{
                 client_id     = $clientId
                 client_secret = $clientSecret
-                scope         = 'https://management.azure.com/.default'
+                scope         = $scope
                 grant_type    = 'client_credentials'
             }
             $response = Invoke-RestMethod -Uri $tokenUrl -Method Post -Body $body -ErrorAction Stop
@@ -55,5 +102,5 @@ function Get-AzAuthHeader {
         }
     }
 
-    throw "No Azure authentication available. Please run 'Connect-AzAccount' or configure Service Principal environment variables (AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID)."
+    throw "No Azure authentication available. Please run 'Connect-AzAccount' or 'az login'."
 }

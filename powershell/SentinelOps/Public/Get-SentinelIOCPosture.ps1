@@ -7,13 +7,28 @@ function Get-SentinelIOCPosture {
         active vs. expired ratios, confidence distribution, and IOC types (IP, Domain, URL, Hash).
     .PARAMETER WorkspaceId
         The Log Analytics Workspace Customer ID (GUID).
+    .PARAMETER SubscriptionId
+        Azure Subscription ID (GUID).
+    .PARAMETER ResourceGroupName
+        Resource Group name containing workspace.
+    .PARAMETER WorkspaceName
+        Log Analytics Workspace Name.
     .PARAMETER Demo
         Generates simulated IOC posture data for offline evaluation.
     #>
     [CmdletBinding(DefaultParameterSetName = 'Live')]
     param(
-        [Parameter(Mandatory = $true, ParameterSetName = 'Live', Position = 0)]
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live', Position = 0)]
         [string]$WorkspaceId,
+
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
+        [string]$SubscriptionId,
+
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
+        [string]$ResourceGroupName,
+
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
+        [string]$WorkspaceName,
 
         [Parameter(Mandatory = $false)]
         [string]$BearerToken,
@@ -45,8 +60,13 @@ function Get-SentinelIOCPosture {
         }
     }
 
-    $headers = Get-AzAuthHeader -BearerToken $BearerToken
-    $queryUrl = "https://api.loganalytics.io/v1/workspaces/$WorkspaceId/query"
+    $queryParams = @{
+        WorkspaceId       = $WorkspaceId
+        SubscriptionId    = $SubscriptionId
+        ResourceGroupName = $ResourceGroupName
+        WorkspaceName     = $WorkspaceName
+        BearerToken       = $BearerToken
+    }
 
     $summaryKql = @"
 ThreatIntelligenceIndicator
@@ -59,13 +79,12 @@ ThreatIntelligenceIndicator
     MedConfidence = countif(ConfidenceScore >= 40 and ConfidenceScore < 70),
     LowConfidence = countif(ConfidenceScore < 40 or isnull(ConfidenceScore))
 "@
-    $body = @{ query = $summaryKql } | ConvertTo-Json
 
     $total = 0; $active = 0; $expired = 0; $high = 0; $med = 0; $low = 0
     try {
-        $res = Invoke-SentinelRest -Uri $queryUrl -Method Post -Headers $headers -Body $body
-        if ($res.tables -and $res.tables[0].rows) {
-            $r = $res.tables[0].rows[0]
+        $res = Invoke-LogAnalyticsQuery -KqlQuery $summaryKql @queryParams -Operation 'IOC summary'
+        if ($res -and $res.rows -and $res.rows.Count -gt 0) {
+            $r = $res.rows[0]
             $total = [int]$r[0]
             $active = [int]$r[1]
             $expired = [int]$r[2]
@@ -93,12 +112,12 @@ ThreatIntelligenceIndicator
 | summarize Count = count() by Type
 | order by Count desc
 "@
-    $typeBody = @{ query = $typeKql } | ConvertTo-Json
+
     $byType = [ordered]@{}
     try {
-        $tRes = Invoke-SentinelRest -Uri $queryUrl -Method Post -Headers $headers -Body $typeBody
-        if ($tRes.tables -and $tRes.tables[0].rows) {
-            foreach ($row in $tRes.tables[0].rows) {
+        $tRes = Invoke-LogAnalyticsQuery -KqlQuery $typeKql @queryParams -Operation 'IOC type distribution'
+        if ($tRes -and $tRes.rows) {
+            foreach ($row in $tRes.rows) {
                 $byType[[string]$row[0]] = [int]$row[1]
             }
         }

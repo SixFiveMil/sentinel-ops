@@ -24,7 +24,7 @@ function Invoke-SentinelOpsAssessment {
     #>
     [CmdletBinding(DefaultParameterSetName = 'Live')]
     param(
-        [Parameter(Mandatory = $true, ParameterSetName = 'Live')]
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
         [string]$WorkspaceId,
 
         [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
@@ -62,7 +62,12 @@ function Invoke-SentinelOpsAssessment {
         Get-SentinelSchema -Demo
     }
     else {
-        Get-SentinelSchema -WorkspaceId $WorkspaceId -BearerToken $BearerToken
+        Get-SentinelSchema `
+            -WorkspaceId $WorkspaceId `
+            -SubscriptionId $SubscriptionId `
+            -ResourceGroupName $ResourceGroupName `
+            -WorkspaceName $WorkspaceName `
+            -BearerToken $BearerToken
     }
     Write-Host "      Discovered $($schema.Count) tables ($(($schema | Where-Object { $_.IngestionMB7d -gt 0 }).Count) actively ingesting)." -ForegroundColor Green
 
@@ -72,7 +77,12 @@ function Invoke-SentinelOpsAssessment {
         Get-SentinelIOCPosture -Demo
     }
     else {
-        Get-SentinelIOCPosture -WorkspaceId $WorkspaceId -BearerToken $BearerToken
+        Get-SentinelIOCPosture `
+            -WorkspaceId $WorkspaceId `
+            -SubscriptionId $SubscriptionId `
+            -ResourceGroupName $ResourceGroupName `
+            -WorkspaceName $WorkspaceName `
+            -BearerToken $BearerToken
     }
     $huntingQueries = New-SentinelIOCHuntingQuery -Tables $schema -LookbackDays $LookbackDays
     Write-Host "      Profiled $($ioc.TotalIndicators) indicators. Generated $($huntingQueries.Count) targeted hunting queries." -ForegroundColor Green
