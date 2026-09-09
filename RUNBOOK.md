@@ -76,12 +76,19 @@ To run the complete 3-pillar assessment (Schema Discovery, IOC Hunting Compilati
 ```powershell
 Import-Module .\powershell\SentinelOps\SentinelOps.psd1 -Force
 
+# Option 1 (Recommended): Pass WorkspaceId (auto-resolves Subscription and Resource Group)
+$report = Invoke-SentinelOpsAssessment -WorkspaceId "<WORKSPACE_CUSTOMER_ID_OR_NAME>" -Sanitize
+
+# Option 2: Provide full ARM hierarchy explicitly
 $report = Invoke-SentinelOpsAssessment `
     -WorkspaceId "<WORKSPACE_CUSTOMER_ID>" `
     -SubscriptionId "<SUBSCRIPTION_ID>" `
     -ResourceGroupName "<RESOURCE_GROUP>" `
     -WorkspaceName "<WORKSPACE_NAME>" `
     -Sanitize
+
+# Option 3: Auto-detect workspace in current Azure context
+$report = Invoke-SentinelOpsAssessment -Sanitize
 ```
 
 ### In Python CLI:
