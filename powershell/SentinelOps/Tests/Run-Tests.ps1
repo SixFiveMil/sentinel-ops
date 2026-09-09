@@ -92,9 +92,33 @@ Assert-Test "Invoke-SentinelOpsAssessment -Demo -Sanitize" {
     if (-not (Test-Path -Path $result.ReportPath)) { throw "Generated report file does not exist" }
 }
 
+# Test 9: SecureString Bearer Token Unpacking
+Assert-Test "SecureString Bearer Token Unpacking" {
+    $dummySecure = ConvertTo-SecureString "mock_jwt_token_12345" -AsPlainText -Force
+    $hdr = & (Get-Module SentinelOps) { Get-AzAuthHeader -BearerToken $args[0] } $dummySecure
+    if ($hdr['Authorization'] -ne 'Bearer mock_jwt_token_12345') {
+        throw "Failed to unpack SecureString. Got: $($hdr['Authorization'])"
+    }
+}
+
+# Test 10: Resolve-SentinelWorkspace Hierarchy Resolution
+Assert-Test "Resolve-SentinelWorkspace Direct & Fallback" {
+    $resolved = & (Get-Module SentinelOps) {
+        Resolve-SentinelWorkspace `
+            -WorkspaceId "mock-cust-id-123" `
+            -SubscriptionId "sub-123" `
+            -ResourceGroupName "rg-sentinel" `
+            -WorkspaceName "ws-sentinel"
+    }
+    if ($resolved.WorkspaceId -ne "mock-cust-id-123") { throw "Failed to retain WorkspaceId" }
+    if ($resolved.WorkspaceName -ne "ws-sentinel") { throw "Failed to retain WorkspaceName" }
+    if ($resolved.ResourceGroupName -ne "rg-sentinel") { throw "Failed to retain ResourceGroupName" }
+    if ($resolved.SubscriptionId -ne "sub-123") { throw "Failed to retain SubscriptionId" }
+}
+
 Write-Host "`n======================================================================"
 Write-Host "  Test Summary: $passed Passed, $failed Failed"
-Write-Host "======================================================================"
+Write-Host "======================================================================`n"
 
 if ($failed -gt 0) {
     exit 1

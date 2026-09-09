@@ -1,16 +1,47 @@
+function Convert-SecureStringToPlainText {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $false)]
+        $TokenInput
+    )
+
+    if ($null -eq $TokenInput) {
+        return $null
+    }
+
+    # Handle SecureString (standard in modern Az.Accounts 2.12+)
+    if ($TokenInput -is [System.Security.SecureString]) {
+        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($TokenInput)
+        try {
+            return [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+        }
+        finally {
+            [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
+    }
+
+    if ($TokenInput -is [string]) {
+        return $TokenInput
+    }
+
+    return [string]$TokenInput
+}
+
 function Get-AzAuthHeader {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $false)]
-        [string]$BearerToken,
+        $BearerToken,
 
         [Parameter(Mandatory = $false)]
         [string]$ResourceUrl = 'https://management.azure.com/'
     )
 
+    # 0. User provided BearerToken directly
     if ($BearerToken) {
+        $plainToken = Convert-SecureStringToPlainText -TokenInput $BearerToken
         return @{
-            'Authorization' = "Bearer $BearerToken"
+            'Authorization' = "Bearer $plainToken"
             'Content-Type'  = 'application/json'
         }
     }
@@ -19,22 +50,38 @@ function Get-AzAuthHeader {
     if (Get-Command -Name 'Get-AzAccessToken' -ErrorAction SilentlyContinue) {
         $tokenObj = $null
         if ($ResourceUrl -like '*loganalytics*') {
-            # Try specific Log Analytics resource targets in priority order
-            try {
-                $tokenObj = Get-AzAccessToken -ResourceUrl 'https://api.loganalytics.io' -ErrorAction Stop
-            }
-            catch {
+            # Try specific Log Analytics data-plane resource targets in priority order
+            $dataTargets = @(
+                'https://api.loganalytics.io',
+                'https://api.loganalytics.azure.com',
+                'ca7f329b-70ff-49c8-bc81-1fedf3708442'
+            )
+
+            $tenantId = $null
+            if (Get-Command -Name 'Get-AzContext' -ErrorAction SilentlyContinue) {
                 try {
-                    $tokenObj = Get-AzAccessToken -ResourceTypeName 'LogAnalytics' -ErrorAction Stop
+                    $tenantId = (Get-AzContext).Tenant.Id
+                }
+                catch {}
+            }
+
+            foreach ($target in $dataTargets) {
+                try {
+                    if ($tenantId) {
+                        $tokenObj = Get-AzAccessToken -ResourceUrl $target -TenantId $tenantId -ErrorAction Stop
+                    }
+                    else {
+                        $tokenObj = Get-AzAccessToken -ResourceUrl $target -ErrorAction Stop
+                    }
+                    if ($tokenObj) { break }
                 }
                 catch {
-                    try {
-                        $tokenObj = Get-AzAccessToken -ResourceTypeName 'OperationalInsights' -ErrorAction Stop
-                    }
-                    catch {
-                        Write-Verbose "Could not get dedicated LogAnalytics data token via Az module: $_"
-                    }
+                    Write-Verbose "Get-AzAccessToken failed for $target - $_"
                 }
+            }
+
+            if (-not $tokenObj) {
+                Write-Verbose "Could not acquire a dedicated Log Analytics data-plane token via Az module."
             }
         }
         else {
@@ -46,10 +93,15 @@ function Get-AzAuthHeader {
             }
         }
 
-        if ($tokenObj -and $tokenObj.Token) {
-            return @{
-                'Authorization' = "Bearer $($tokenObj.Token)"
-                'Content-Type'  = 'application/json'
+        if ($tokenObj) {
+            # Extract token and convert from SecureString to plain text string if needed
+            $raw = if ($tokenObj.Token) { $tokenObj.Token } else { $tokenObj }
+            $tokenStr = Convert-SecureStringToPlainText -TokenInput $raw
+            if ($tokenStr) {
+                return @{
+                    'Authorization' = "Bearer $tokenStr"
+                    'Content-Type'  = 'application/json'
+                }
             }
         }
     }
@@ -102,5 +154,5 @@ function Get-AzAuthHeader {
         }
     }
 
-    throw "No Azure authentication available. Please run 'Connect-AzAccount' or 'az login'."
+    throw "No Azure authentication available for '$ResourceUrl'. Please run 'Connect-AzAccount' or route query through ARM."
 }

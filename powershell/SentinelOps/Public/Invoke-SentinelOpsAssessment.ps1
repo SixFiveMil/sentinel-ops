@@ -56,6 +56,27 @@ function Invoke-SentinelOpsAssessment {
     Write-Host "  Microsoft Sentinel Operational Assessment (PowerShell)" -ForegroundColor Cyan
     Write-Host "======================================================================" -ForegroundColor Cyan
 
+    # Auto-resolve Workspace Hierarchy if not running in Demo mode
+    if (-not $Demo) {
+        $resolved = Resolve-SentinelWorkspace `
+            -WorkspaceId $WorkspaceId `
+            -SubscriptionId $SubscriptionId `
+            -ResourceGroupName $ResourceGroupName `
+            -WorkspaceName $WorkspaceName `
+            -BearerToken $BearerToken
+
+        if ($resolved) {
+            if ($resolved.WorkspaceId) { $WorkspaceId = $resolved.WorkspaceId }
+            if ($resolved.SubscriptionId) { $SubscriptionId = $resolved.SubscriptionId }
+            if ($resolved.ResourceGroupName) { $ResourceGroupName = $resolved.ResourceGroupName }
+            if ($resolved.WorkspaceName) { $WorkspaceName = $resolved.WorkspaceName }
+
+            if ($WorkspaceName) {
+                Write-Host "Target Workspace: $WorkspaceName (Resource Group: $ResourceGroupName, Sub: $SubscriptionId)" -ForegroundColor DarkCyan
+            }
+        }
+    }
+
     # Pillar 1: Schema & Data Sources
     Write-Host "[1/3] Assessing Schemas and Data Connectors..." -ForegroundColor Yellow
     $schema = if ($Demo) {
@@ -93,7 +114,13 @@ function Invoke-SentinelOpsAssessment {
         Get-SentinelNotificationGap -Demo
     }
     else {
-        Get-SentinelNotificationGap -Tables $schema -SubscriptionId $SubscriptionId -ResourceGroupName $ResourceGroupName -WorkspaceName $WorkspaceName -BearerToken $BearerToken
+        Get-SentinelNotificationGap `
+            -Tables $schema `
+            -WorkspaceId $WorkspaceId `
+            -SubscriptionId $SubscriptionId `
+            -ResourceGroupName $ResourceGroupName `
+            -WorkspaceName $WorkspaceName `
+            -BearerToken $BearerToken
     }
     Write-Host "      Found $($gaps.UnmonitoredSources.Count) unmonitored active data sources." -ForegroundColor Green
 

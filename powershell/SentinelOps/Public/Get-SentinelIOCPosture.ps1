@@ -31,7 +31,7 @@ function Get-SentinelIOCPosture {
         [string]$WorkspaceName,
 
         [Parameter(Mandatory = $false)]
-        [string]$BearerToken,
+        $BearerToken,
 
         [Parameter(Mandatory = $true, ParameterSetName = 'Demo')]
         [switch]$Demo
@@ -58,6 +58,26 @@ function Get-SentinelIOCPosture {
             }
             Observations           = @('IOC inventory has strong network and endpoint coverage with 78% high/medium confidence.')
         }
+    }
+
+    # Auto-resolve workspace parameters if missing
+    if (-not ($SubscriptionId -and $ResourceGroupName -and $WorkspaceName)) {
+        try {
+            $resolved = Resolve-SentinelWorkspace `
+                -WorkspaceId $WorkspaceId `
+                -SubscriptionId $SubscriptionId `
+                -ResourceGroupName $ResourceGroupName `
+                -WorkspaceName $WorkspaceName `
+                -BearerToken $BearerToken
+
+            if ($resolved) {
+                if (-not $WorkspaceId) { $WorkspaceId = $resolved.WorkspaceId }
+                if (-not $SubscriptionId) { $SubscriptionId = $resolved.SubscriptionId }
+                if (-not $ResourceGroupName) { $ResourceGroupName = $resolved.ResourceGroupName }
+                if (-not $WorkspaceName) { $WorkspaceName = $resolved.WorkspaceName }
+            }
+        }
+        catch {}
     }
 
     $queryParams = @{

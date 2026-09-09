@@ -22,17 +22,20 @@ function Get-SentinelNotificationGap {
         [Parameter(Mandatory = $false, ParameterSetName = 'Demo')]
         [psobject[]]$Tables,
 
-        [Parameter(Mandatory = $true, ParameterSetName = 'Live')]
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
+        [string]$WorkspaceId,
+
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
         [string]$SubscriptionId,
 
-        [Parameter(Mandatory = $true, ParameterSetName = 'Live')]
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
         [string]$ResourceGroupName,
 
-        [Parameter(Mandatory = $true, ParameterSetName = 'Live')]
+        [Parameter(Mandatory = $false, ParameterSetName = 'Live')]
         [string]$WorkspaceName,
 
         [Parameter(Mandatory = $false)]
-        [string]$BearerToken,
+        $BearerToken,
 
         [Parameter(Mandatory = $true, ParameterSetName = 'Demo')]
         [switch]$Demo
@@ -63,7 +66,26 @@ function Get-SentinelNotificationGap {
         }
     }
 
-    $headers = Get-AzAuthHeader -BearerToken $BearerToken
+    # Auto-resolve workspace parameters if missing
+    if (-not ($SubscriptionId -and $ResourceGroupName -and $WorkspaceName)) {
+        try {
+            $resolved = Resolve-SentinelWorkspace `
+                -WorkspaceId $WorkspaceId `
+                -SubscriptionId $SubscriptionId `
+                -ResourceGroupName $ResourceGroupName `
+                -WorkspaceName $WorkspaceName `
+                -BearerToken $BearerToken
+
+            if ($resolved) {
+                if (-not $SubscriptionId) { $SubscriptionId = $resolved.SubscriptionId }
+                if (-not $ResourceGroupName) { $ResourceGroupName = $resolved.ResourceGroupName }
+                if (-not $WorkspaceName) { $WorkspaceName = $resolved.WorkspaceName }
+            }
+        }
+        catch {}
+    }
+
+    $headers = Get-AzAuthHeader -BearerToken $BearerToken -ResourceUrl 'https://management.azure.com/'
     $apiVersion = "2023-11-01"
 
     # Step 1: Fetch alert rules
