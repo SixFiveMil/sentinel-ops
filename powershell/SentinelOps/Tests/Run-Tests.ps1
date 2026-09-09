@@ -1,0 +1,101 @@
+# ==============================================================================
+# SentinelOps PowerShell Automated Test Runner
+# ==============================================================================
+
+$ErrorActionPreference = 'Stop'
+$testDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$moduleDir = Split-Path -Parent $testDir
+$manifestPath = Join-Path -Path $moduleDir -ChildPath 'SentinelOps.psd1'
+
+$passed = 0
+$failed = 0
+
+function Assert-Test {
+    param(
+        [string]$Name,
+        [scriptblock]$TestBlock
+    )
+    Write-Host -NoNewline "Running test: $Name ... "
+    try {
+        & $TestBlock
+        Write-Host "PASS" -ForegroundColor Green
+        $script:passed++
+    }
+    catch {
+        Write-Host "FAIL: $_" -ForegroundColor Red
+        $script:failed++
+    }
+}
+
+Write-Host "======================================================================"
+Write-Host "  SentinelOps PowerShell Module Test Suite"
+Write-Host "======================================================================`n"
+
+# Test 1: Validate Module Manifest
+Assert-Test "Module Manifest Syntax and Metadata" {
+    $manifest = Test-ModuleManifest -Path $manifestPath
+    if ($manifest.Name -ne 'SentinelOps') { throw "Manifest Name was '$($manifest.Name)'" }
+    if ($manifest.Version -ne [version]'0.1.0') { throw "Manifest Version mismatch" }
+}
+
+# Test 2: Import Module
+Assert-Test "Import-Module -Force" {
+    Import-Module $manifestPath -Force
+    $cmds = Get-Command -Module SentinelOps
+    if ($cmds.Count -lt 6) { throw "Expected at least 6 exported commands, found $($cmds.Count)" }
+}
+
+# Test 3: Get-SentinelSchema -Demo
+Assert-Test "Get-SentinelSchema -Demo" {
+    $tables = Get-SentinelSchema -Demo
+    if ($tables.Count -lt 5) { throw "Expected at least 5 demo tables, got $($tables.Count)" }
+    $csl = $tables | Where-Object { $_.TableName -eq 'CommonSecurityLog' }
+    if (-not $csl) { throw "CommonSecurityLog missing from demo schema" }
+    if ($csl.Domain -ne 'Network') { throw "Expected Network domain for CommonSecurityLog" }
+}
+
+# Test 4: Get-SentinelIOCPosture -Demo
+Assert-Test "Get-SentinelIOCPosture -Demo" {
+    $ioc = Get-SentinelIOCPosture -Demo
+    if ($ioc.TotalIndicators -ne 5420) { throw "Expected 5420 indicators, got $($ioc.TotalIndicators)" }
+    if (-not $ioc.ByType.Contains('ipv4-addr')) { throw "Missing ipv4-addr in ByType" }
+}
+
+# Test 5: New-SentinelIOCHuntingQuery Pipeline
+Assert-Test "New-SentinelIOCHuntingQuery via Pipeline" {
+    $queries = Get-SentinelSchema -Demo | New-SentinelIOCHuntingQuery -LookbackDays 10
+    if ($queries.Count -lt 4) { throw "Expected at least 4 generated queries, got $($queries.Count)" }
+    $ipQuery = $queries | Where-Object { $_.Table -eq 'CommonSecurityLog' -and $_.IOCType -eq 'ipv4-addr' }
+    if (-not $ipQuery) { throw "Missing CommonSecurityLog IP query" }
+    if ($ipQuery.KqlQuery -notmatch 'CommonSecurityLog') { throw "Generated KQL missing target table" }
+}
+
+# Test 6: Get-SentinelNotificationGap -Demo
+Assert-Test "Get-SentinelNotificationGap -Demo" {
+    $gap = Get-SentinelNotificationGap -Demo
+    if (-not $gap.UnactionedIncidentsWarning) { throw "Expected UnactionedIncidentsWarning to be true" }
+    if ($gap.UnmonitoredSources.Count -lt 3) { throw "Expected unmonitored sources in demo" }
+}
+
+# Test 7: Format-SentinelReport -Sanitize
+Assert-Test "Format-SentinelReport -Sanitize" {
+    $demoTables = Get-SentinelSchema -Demo
+    $report = Format-SentinelReport -SchemaReport $demoTables -WorkspaceId '12345678-1234-1234-1234-123456789abc' -Sanitize
+    if ($report -match '12345678-1234-1234-1234-123456789abc') { throw "Raw GUID leaked in sanitized report" }
+    if ($report -notmatch 'WORKSPACE-001') { throw "Expected aliased WORKSPACE-001 in report" }
+}
+
+# Test 8: Invoke-SentinelOpsAssessment -Demo -Sanitize
+Assert-Test "Invoke-SentinelOpsAssessment -Demo -Sanitize" {
+    $result = Invoke-SentinelOpsAssessment -Demo -Sanitize
+    if (-not $result.ReportPath) { throw "Missing ReportPath" }
+    if (-not (Test-Path -Path $result.ReportPath)) { throw "Generated report file does not exist" }
+}
+
+Write-Host "`n======================================================================"
+Write-Host "  Test Summary: $passed Passed, $failed Failed"
+Write-Host "======================================================================"
+
+if ($failed -gt 0) {
+    exit 1
+}
