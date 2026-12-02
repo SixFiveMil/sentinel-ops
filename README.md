@@ -50,6 +50,61 @@ A modular, environment-agnostic open-source toolkit designed to operationalize s
 
 ---
 
+## 🆕 Discovery Module: Security Copilot Agent Enablement
+
+The **Discovery** system provides structured, machine-readable operational context for building intelligent Security Copilot agents. Instead of letting agents query the workspace directly (risky), agents load validated discovery data with complete inventory and dependency information.
+
+### Five Discovery Outputs
+
+1. **`table-quality.json`** – Field population, ingestion latency, freshness profiles for all priority tables
+2. **`analytics-rules.json`** – Complete rule definitions with KQL, entity mappings, false-positive rates, automation associations
+3. **`automation-inventory.json`** – Automation rules, playbooks, API connections, and execution metrics
+4. **`incident-baseline.json`** – 30-day incident & alert trends, closure classifications, response times
+5. **`environment-context.json`** – Known systems, approved accounts, maintenance windows, watchlists
+
+### Three Production-Ready Agents (Included)
+
+```python
+from sentinel_ops.discovery.orchestrator import DiscoveryOrchestrator
+
+# Generate discovery data
+orchestrator = DiscoveryOrchestrator()
+results = orchestrator.run_discovery(
+    workspace_id="12345678-1234-1234-1234-123456789abc",
+    workspace_name="sec-ops-workspace-prod"
+)
+```
+
+**Agent 1: Sentinel Telemetry Analyst**
+- Monitors data quality and freshness
+- Alerts on field population drops
+- Uses: `table-quality.json`
+
+**Agent 2: Detection Coverage Reviewer**
+- Assesses rule quality by conversion rate & false-positive rate
+- Recommends tuning strategies
+- Uses: `analytics-rules.json` + `incident-baseline.json`
+
+**Agent 3: Incident Pattern Analyzer**
+- Identifies SOC baseline patterns and anomalies
+- Tracks automation effectiveness
+- Uses: `incident-baseline.json` + `automation-inventory.json`
+
+### Quick Start
+
+```bash
+python -m sentinel_ops.discovery.orchestrator \
+    --workspace-id "12345678-1234-1234-1234-123456789abc" \
+    --workspace-name "sec-ops-workspace-prod"
+```
+
+**Documentation:**
+- 📖 [Discovery Guide](./DISCOVERY_GUIDE.md) – Complete usage reference
+- 🤖 [Agent Examples](./AGENT_EXAMPLES.md) – 3 complete agent implementations
+- 📚 [Discovery Module README](./sentinel_ops/discovery/README.md) – API documentation
+
+---
+
 ## Privacy & Zero-PII Guarantee
 
 `sentinel-ops` is engineered for public collaboration and security auditing:
