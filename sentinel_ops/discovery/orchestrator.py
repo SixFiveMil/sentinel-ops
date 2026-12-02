@@ -33,6 +33,13 @@ from .environment_context import (
     SampleEnvironmentContextProvider,
 )
 from .schemas import SchemaValidator, validate_json_file
+from .live_providers import (
+    LiveTableQualityProvider,
+    LiveAnalyticsRulesProvider,
+    LiveAutomationInventoryProvider,
+    LiveIncidentBaselineProvider,
+    LiveEnvironmentContextProvider,
+)
 
 
 class DiscoveryOrchestrator:
@@ -42,6 +49,10 @@ class DiscoveryOrchestrator:
         self,
         output_directory: Optional[Path] = None,
         use_sample_data: bool = True,
+        workspace_id: Optional[str] = None,
+        subscription_id: Optional[str] = None,
+        resource_group: Optional[str] = None,
+        workspace_name: Optional[str] = None,
     ):
         """
         Initialize discovery orchestrator.
@@ -49,11 +60,19 @@ class DiscoveryOrchestrator:
         Args:
             output_directory: Directory for JSON output files
             use_sample_data: Use sample data providers (for testing)
+            workspace_id: Log Analytics workspace ID (for live mode)
+            subscription_id: Azure subscription ID (for live mode)
+            resource_group: Resource group containing workspace (for live mode)
+            workspace_name: Workspace name (for live mode)
         """
         self.output_dir = output_directory or Path("discovery/output")
         self.output_dir.mkdir(parents=True, exist_ok=True)
         
         self.use_sample_data = use_sample_data
+        self.workspace_id = workspace_id
+        self.subscription_id = subscription_id
+        self.resource_group = resource_group
+        self.workspace_name = workspace_name
         
         # Initialize collectors
         self._init_collectors()
@@ -78,11 +97,60 @@ class DiscoveryOrchestrator:
                 SampleEnvironmentContextProvider()
             )
         else:
-            # In production, these would be initialized with real providers
-            # that connect to actual Azure and Sentinel APIs
-            raise NotImplementedError(
-                "Live workspace providers not yet implemented"
-            )
+            # Validate required parameters for live mode
+            if not all([self.workspace_id, self.subscription_id, self.resource_group, self.workspace_name]):
+                raise ValueError(
+                    "Live mode requires: workspace_id, subscription_id, "
+                    "resource_group, workspace_name"
+                )
+            
+            try:
+                # Use live Azure providers
+                self.table_quality_collector = TableQualityCollector(
+                    LiveTableQualityProvider(
+                        workspace_id=self.workspace_id,
+                        subscription_id=self.subscription_id,
+                        resource_group=self.resource_group,
+                        workspace_name=self.workspace_name,
+                    )
+                )
+                self.analytics_rules_collector = AnalyticsRulesCollector(
+                    LiveAnalyticsRulesProvider(
+                        subscription_id=self.subscription_id,
+                        resource_group=self.resource_group,
+                        workspace_name=self.workspace_name,
+                    )
+                )
+                self.automation_collector = AutomationInventoryCollector(
+                    LiveAutomationInventoryProvider(
+                        subscription_id=self.subscription_id,
+                        resource_group=self.resource_group,
+                        workspace_name=self.workspace_name,
+                    )
+                )
+                self.incident_collector = IncidentBaselineCollector(
+                    LiveIncidentBaselineProvider(
+                        workspace_id=self.workspace_id,
+                        subscription_id=self.subscription_id,
+                        resource_group=self.resource_group,
+                        workspace_name=self.workspace_name,
+                    )
+                )
+                self.environment_collector = EnvironmentContextCollector(
+                    LiveEnvironmentContextProvider(
+                        workspace_id=self.workspace_id,
+                        subscription_id=self.subscription_id,
+                        resource_group=self.resource_group,
+                        workspace_name=self.workspace_name,
+                    )
+                )
+            except ImportError as e:
+                raise RuntimeError(
+                    f"Azure SDK libraries required for live providers. "
+                    f"Install with: pip install azure-identity azure-monitor-query "
+                    f"azure-mgmt-loganalytics azure-mgmt-securityinsights\n"
+                    f"Error: {str(e)}"
+                )
     
     def run_discovery(
         self,
@@ -323,6 +391,14 @@ def main():
         help="Log Analytics workspace name",
     )
     parser.add_argument(
+        "--subscription-id",
+        help="Azure subscription ID (required for --live)",
+    )
+    parser.add_argument(
+        "--resource-group",
+        help="Resource group containing workspace (required for --live)",
+    )
+    parser.add_argument(
         "--output-dir",
         default="discovery/output",
         help="Output directory for JSON files",
@@ -342,10 +418,21 @@ def main():
     
     args = parser.parse_args()
     
+    # Validate live mode requirements
+    if args.live:
+        if not args.subscription_id or not args.resource_group:
+            parser.error(
+                "--live mode requires --subscription-id and --resource-group"
+            )
+    
     # Create orchestrator
     orchestrator = DiscoveryOrchestrator(
         output_directory=Path(args.output_dir),
         use_sample_data=not args.live,
+        workspace_id=args.workspace_id,
+        subscription_id=args.subscription_id,
+        resource_group=args.resource_group,
+        workspace_name=args.workspace_name,
     )
     
     # Run discovery

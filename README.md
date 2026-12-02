@@ -98,8 +98,21 @@ python -m sentinel_ops.discovery.orchestrator \
     --workspace-name "sec-ops-workspace-prod"
 ```
 
+**🆕 Live Mode** – Query your actual Sentinel workspace:
+
+```bash
+python -m sentinel_ops.discovery.orchestrator \
+    --workspace-id "12345678-1234-1234-1234-123456789abc" \
+    --workspace-name "sec-ops-workspace-prod" \
+    --subscription-id "87654321-4321-4321-4321-cba987654321" \
+    --resource-group "my-resource-group" \
+    --live
+```
+
 **Documentation:**
 - 📖 [Discovery Guide](./DISCOVERY_GUIDE.md) – Complete usage reference
+- 🚀 [Live Discovery Quick Start](./LIVE_QUICK_START.md) – Get live data in 30 seconds
+- 📋 [Live Discovery Guide](./LIVE_DISCOVERY_GUIDE.md) – Full setup & troubleshooting
 - 🤖 [Agent Examples](./AGENT_EXAMPLES.md) – 3 complete agent implementations
 - 📚 [Discovery Module README](./sentinel_ops/discovery/README.md) – API documentation
 
