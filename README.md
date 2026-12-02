@@ -245,6 +245,16 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 ---
 
+## Research & Blueprints
+
+This project directly implements the defensive architecture patterns and cloud SOC operational workflows published in [Code and Cypher](https://codeandcypher.com/):
+- **Enterprise Blueprints:** [Enterprise Healthcare Security Architecture](https://codeandcypher.com/papers/enterprise-healthcare-security-architecture/)
+- **Active Defense:** [Active Defense, Cryptography & Blue Team Integration](https://codeandcypher.com/papers/active-defense-cryptography-and-blue-team-integration/)
+- **SOC Architecture Series:** [Acuity Health: Enterprise Security Architecture & Threat Hunting](https://codeandcypher.com/series/acuity-health-security-architecture/)
+
+---
+
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
+
